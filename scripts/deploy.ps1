@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compile le frontend si nécessaire, valide le bundle, puis déploie.
 

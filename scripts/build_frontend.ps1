@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compile le frontend React dans app/server/static.
 
