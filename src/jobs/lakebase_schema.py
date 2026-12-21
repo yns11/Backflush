@@ -480,8 +480,26 @@ PARAM_NOMENCLATURE = Table(
     ),
 )
 
+PARAM_DOUANE = Table(
+    name="param_douane",
+    source="",
+    comment=(
+        "Paramétrage du module « Gestion Douane » : un document JSON par clé "
+        "(adresses, désignations, poids, codes douaniers, gabarit du courriel)."
+    ),
+    columns=(
+        Column("cle", "text", primary_key=True),
+        Column(
+            "valeur", "jsonb",
+            comment="Document validé par l'application avant écriture — jamais édité à la main.",
+        ),
+        Column("modifie_par", "text"),
+        Column("modifie_le", TS),
+    ),
+)
+
 #: Tables de paramétrage, dans l'ordre de création.
-TABLES_PARAM: tuple[Table, ...] = (PARAM_ARTICLE_EXCLU, PARAM_NOMENCLATURE)
+TABLES_PARAM: tuple[Table, ...] = (PARAM_ARTICLE_EXCLU, PARAM_NOMENCLATURE, PARAM_DOUANE)
 
 
 # ---------------------------------------------------------------------------

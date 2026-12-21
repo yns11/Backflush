@@ -28,3 +28,13 @@ openai>=1.50,<3.0
 
 # Export Excel
 openpyxl>=3.1,<4.0
+
+# Module « Gestion Douane »
+#   reportlab        : mise en page de la Packing List et de la Proforma Invoice
+#   pypdfium2/pillow : couche texte et image des pages des PDF chargés
+#   python-multipart : requis par FastAPI pour recevoir des fichiers ; son
+#                      absence ne se voit qu'au démarrage, par une RuntimeError
+reportlab>=4.2,<6.0
+pypdfium2>=4.30,<6.0
+pillow>=10.4
+python-multipart>=0.0.9

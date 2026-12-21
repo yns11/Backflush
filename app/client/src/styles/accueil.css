@@ -1,0 +1,170 @@
+/* ==========================================================================
+   Page d'accueil et éléments d'en-tête partagés entre les modules.
+   Aucune couleur en dur : tout passe par les jetons de `tokens.css`.
+   ========================================================================== */
+
+/* Le logo et le titre forment un bouton de retour à l'accueil : il garde
+   l'apparence de la marque, et ne se révèle qu'au survol et au focus. */
+.entete__accueil {
+  padding: 4px 8px 4px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--rayon-m);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entete__accueil:hover:not(:disabled) {
+  background: var(--survol);
+}
+
+.entete__accueil:disabled {
+  cursor: default;
+}
+
+.accueil {
+  flex: 1;
+  width: 100%;
+  max-width: 940px;
+  margin: 0 auto;
+  padding: clamp(24px, 7vh, 72px) var(--espace-5) var(--espace-6);
+}
+
+.accueil__titre {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 28px);
+  font-weight: 680;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.accueil__chapeau {
+  max-width: 62ch;
+  margin: var(--espace-2) 0 var(--espace-6);
+  color: var(--encre-secondaire);
+  font-size: 14px;
+}
+
+.accueil__modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--espace-5);
+}
+
+/* Une « porte » : un très gros bouton. Toute la carte est cliquable — la
+   flèche « Ouvrir » n'est qu'un rappel visuel, pas une cible à viser. */
+.porte {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espace-3);
+  min-height: 300px;
+  padding: var(--espace-6);
+  border: 1px solid var(--bordure-forte);
+  border-radius: var(--rayon-l);
+  background: var(--surface);
+  box-shadow: var(--ombre);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.porte:hover,
+.porte:focus-visible {
+  border-color: var(--serie-1);
+  transform: translateY(-2px);
+}
+
+.porte:active {
+  transform: translateY(0);
+}
+
+.porte__icone {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: var(--rayon-l);
+  background: var(--selection);
+  color: var(--serie-1);
+}
+
+.porte__icone svg {
+  width: 46px;
+  height: 46px;
+}
+
+.porte__titre {
+  margin-top: var(--espace-2);
+  font-size: 22px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+}
+
+.porte__description {
+  color: var(--encre-secondaire);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.porte__points {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: var(--espace-1) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--encre-secondaire);
+  font-size: 13px;
+}
+
+.porte__points li {
+  display: flex;
+  gap: var(--espace-2);
+}
+
+.porte__points li::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-top: 0.62em;
+  border-radius: 50%;
+  background: var(--axe);
+}
+
+.porte__ouvrir {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espace-2);
+  margin-top: auto;
+  padding-top: var(--espace-3);
+  color: var(--serie-1);
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.porte:hover .porte__ouvrir svg,
+.porte:focus-visible .porte__ouvrir svg {
+  transform: translateX(3px);
+}
+
+.porte__ouvrir svg {
+  transition: transform 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .porte,
+  .porte__ouvrir svg {
+    transition: none;
+  }
+
+  .porte:hover,
+  .porte:focus-visible {
+    transform: none;
+  }
+}

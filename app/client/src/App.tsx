@@ -12,6 +12,7 @@ import { api, ErreurApi } from '@/api/client'
 import type { ReponseAssistant } from '@/api/types'
 import { Assistant } from '@/components/Assistant'
 import { BandeauQualite } from '@/components/BandeauQualite'
+import { IconeModules } from '@/components/EnteteModule'
 import { BarreFiltres } from '@/components/BarreFiltres'
 import { EtatErreur } from '@/components/Etats'
 import { BlocRepliable } from '@/components/Repliable'
@@ -24,10 +25,11 @@ import { PerimetreSynthetique } from '@/pages/PerimetreSynthetique'
 import { Synthese } from '@/pages/Synthese'
 import { FiltresProvider, useFiltres } from '@/state/filtres'
 import { BasculeMesure, MesureProvider } from '@/state/mesure'
+import { useModule } from '@/state/module'
 import { NavigationProvider, PAGES, useNavigation, type Page } from '@/state/navigation'
 import { useTheme } from '@/state/theme'
 
-export function App() {
+export function ModuleBackflush() {
   const options = useQuery({ queryKey: ['options-filtres'], queryFn: api.optionsFiltres })
 
   // Une base absente ou injoignable est un cas de première classe : on affiche
@@ -249,10 +251,16 @@ function VuePerimetres({
 
 function Entete({ themeSeulement = false }: { themeSeulement?: boolean }) {
   const { theme, basculer } = useTheme()
+  const { allerModule } = useModule()
 
   return (
     <header className="entete">
-      <div className="entete__marque">
+      <button
+        type="button"
+        className="entete__marque entete__accueil"
+        onClick={() => allerModule('accueil')}
+        title="Retour à l'accueil"
+      >
         {/* Deux images plutôt qu'une seule commutée en JavaScript : le thème
             « système » n'est pas connu du composant (aucun attribut n'est posé
             sur la racine), c'est la requête média qui tranche. La bascule est
@@ -264,12 +272,16 @@ function Entete({ themeSeulement = false }: { themeSeulement?: boolean }) {
           Backflush Analytics
           <div className="entete__sous-titre">Écarts de consommation composant</div>
         </span>
-      </div>
+      </button>
 
       {!themeSeulement && <Navigation />}
 
       <div className="entete__actions">
         {!themeSeulement && <BasculeMesure />}
+        <button type="button" className="bouton bouton--discret" onClick={() => allerModule('accueil')}>
+          <IconeModules />
+          Modules
+        </button>
         <button
           type="button"
           className="bouton bouton--icone"

@@ -36,6 +36,11 @@ from app.server.core.errors import BackflushError
 from app.server.core.lakebase import LakebasePool
 from app.server.data.parametrage import DepotParametrage
 from app.server.data.repository import Repository
+from app.server.douane import routes as routes_douane
+from app.server.douane.depot import DepotParametresDouane
+from app.server.douane.modele_ia import ModeleIA
+from app.server.douane.reglages import get_reglages
+from app.server.douane.service import ServiceDouane
 from app.server.services.assistant import AssistantService
 
 logging.basicConfig(
@@ -57,6 +62,10 @@ async def cycle_de_vie(application: FastAPI):
     application.state.repository = Repository(pool)
     application.state.parametrage = DepotParametrage(pool)
     application.state.assistant = AssistantService(application.state.repository, settings)
+    reglages_douane = get_reglages()
+    application.state.douane = ServiceDouane(
+        DepotParametresDouane(pool), ModeleIA(settings, reglages_douane), reglages_douane
+    )
 
     LOGGER.info("Démarrage : %s", settings.resume())
     try:
@@ -147,6 +156,7 @@ for routeur in (
     routes_export.routeur,
     routes_assistant.routeur,
     routes_parametrage.routeur,
+    routes_douane.routeur,
 ):
     app.include_router(routeur)
 
@@ -156,6 +166,7 @@ for routeur in (
 # ---------------------------------------------------------------------------
 _STATIC: Path = settings.static_dir
 _INDEX: Path = _STATIC / "index.html"
+_RACINE_STATIC: Path = _STATIC.resolve()
 
 if _STATIC.is_dir():
     # Les fichiers de /assets portent une empreinte dans leur nom : ils sont
@@ -169,8 +180,14 @@ if _STATIC.is_dir():
         Indispensable pour une application à navigation côté client : un
         rafraîchissement sur /references doit renvoyer l'application, pas un 404.
         """
-        fichier = _STATIC / chemin
-        if chemin and fichier.is_file():
+        # Une route d'API inconnue est une erreur, pas une page : sans cette
+        # garde, le client recevrait du HTML là où il attend du JSON.
+        if chemin == "api" or chemin.startswith("api/"):
+            return JSONResponse({"detail": "Route inconnue."}, status_code=404)
+        # Le chemin vient de l'URL décodée : « ..%2f..%2f » y devient « ../.. ».
+        # On ne sert un fichier que s'il se trouve réellement sous le bundle.
+        fichier = (_RACINE_STATIC / chemin).resolve()
+        if chemin and fichier.is_relative_to(_RACINE_STATIC) and fichier.is_file():
             return FileResponse(fichier)
         return FileResponse(_INDEX)
 

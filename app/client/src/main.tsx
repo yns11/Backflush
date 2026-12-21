@@ -2,10 +2,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
-import { App } from './App'
+import { App } from './Racine'
 import { ErreurApi } from './api/client'
 import './styles/tokens.css'
 import './styles/app.css'
+import './styles/accueil.css'
 
 /**
  * Politique de cache et de reprise.
