@@ -71,6 +71,7 @@ Dynamics 365 F&O
 
 Le détail des choix de conception est dans [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 La procédure de déploiement est dans [`docs/DEPLOIEMENT.md`](docs/DEPLOIEMENT.md).
+Pour redéployer sans copie locale du dépôt — `python3 scripts/redeployer.py` dans le terminal web du workspace —, voir son §9.
 Les 20 axes d'amélioration priorisés sont dans [`docs/AMELIORATIONS.md`](docs/AMELIORATIONS.md).
 Le guide d'intégration des écarts aux campagnes d'inventaire est dans [`docs/BACKFLUSH_CAMPAGNES_INVENTAIRE.md`](docs/BACKFLUSH_CAMPAGNES_INVENTAIRE.md).
 

@@ -1,9 +1,13 @@
 # =============================================================================
 # Ressource Databricks App
 # =============================================================================
-# Le code déployé est le contenu de ../app, bundle React compilé compris. Le
-# script scripts/build_frontend.sh DOIT avoir été exécuté avant le déploiement :
-# sans app/server/static, l'API répond mais l'interface est absente.
+# Le code déployé est le contenu de ../app. L'interface React compilée
+# (app/server/static) y arrive de deux façons :
+#   • depuis un poste, scripts/deploy la compile avant de téléverser ;
+#   • sinon, Databricks Apps la compile au déploiement, parce que
+#     app/package.json existe (voir app/construire_interface.mjs).
+# Dans les deux cas, une interface qui ne correspond pas aux sources déployées
+# est recompilée, ou fait échouer le déploiement : elle n'est jamais servie.
 #
 # ⚠️ RESSOURCE LAKEBASE — la clé compte
 # -----------------------------------------------------------------------------

@@ -63,7 +63,7 @@ def test_le_bundle_ne_porte_aucune_anomalie_connue() -> None:
 
 ---
 
-## 2. Databricks Apps — les cinq pièges structurels
+## 2. Databricks Apps — les six pièges structurels
 
 ### 2.1 Le paquet racine n'existe pas dans le conteneur
 
@@ -207,6 +207,42 @@ sync:
 Corollaire : le bundle compilé doit exister **au moment** du déploiement.
 `bundle deploy` ne le vérifie pas. Écrire un script `deploy` qui compile puis
 déploie, et ne jamais enchaîner les deux commandes à la main.
+
+### 2.6 Déployer ailleurs que depuis un poste : l'artefact de build n'y est pas
+
+`sync.include` (§ 2.5) ne ramène l'interface compilée que si elle existe sur la
+machine qui déploie. Un dossier Git du workspace, ou un déploiement de
+l'application depuis Git, ne l'a jamais : même panne qu'au § 2.5, alors que le
+bundle est correct.
+
+La parade est de faire compiler l'interface par la plateforme. Quand un
+`package.json` figure à la racine du `source_code_path`, Databricks Apps exécute
+`npm install`, installe les dépendances Python, puis lance `npm run build`
+avant la commande de `app.yaml`. Trois précautions :
+
+| Précaution | Sans elle |
+|---|---|
+| `command` défini dans `app.yaml` | la plateforme lance `npm run start` à la place du serveur Python |
+| outils de build installés avec `--include=dev` (ou déclarés en `dependencies`) | `NODE_ENV=production` écarte les `devDependencies` : « vite: not found » |
+| empreinte des sources déposée à côté de l'artefact, comparée avant de compiler | après un déploiement depuis un poste, l'artefact téléversé reste dans le dossier du bundle ; un déploiement ultérieur depuis le workspace remplace les sources autour de lui, et l'application sert **l'interface de la version précédente** |
+
+Deuxième surprise du déploiement depuis le workspace : en `mode: development`,
+la CLI y passe par défaut en « in-place » (source-linked). Aucun fichier n'est
+copié sous `root_path` ; jobs et application lisent directement le dossier Git.
+Un « Pull » change alors le code d'un job planifié sans aucun déploiement. Pour
+garder le même comportement que depuis un poste :
+
+```yaml
+targets:
+  dev:
+    mode: development
+    workspace:
+      sync_mode: overwrite      # CLI ≥ 1.23 ; ignoré avec un avertissement avant
+```
+
+Les variables passées par `--var` sur un poste se rangent, côté workspace, dans
+`.databricks/bundle/<cible>/variable-overrides.json` : la CLI relit ce fichier à
+chaque commande, Git l'ignore, un « Pull » ne le touche pas.
 
 ---
 

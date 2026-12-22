@@ -7,8 +7,10 @@
 #   databricks bundle deploy   -t dev   --profile <PROFIL>
 #   databricks bundle run backflush_gold -t dev --profile <PROFIL>
 #
-# ⚠️ Avant tout déploiement de l'application, construire le bundle frontend :
-#     ./scripts/build_frontend.sh
+# ⚠️ Depuis un poste, passer par scripts/deploy.sh (ou deploy.cmd) : il compile
+# l'interface avant de déployer. Sans copie locale, voir scripts/redeployer.py :
+# le déploiement part d'un dossier Git du workspace, et l'interface est
+# compilée par Databricks Apps (app/construire_interface.mjs).
 # =============================================================================
 
 bundle:
@@ -25,9 +27,14 @@ bundle:
 # l'API répond… et l'interface est absente. Panne silencieuse : rien n'échoue,
 # il ne manque « que » le frontend.
 #
-# La contrepartie est que le bundle compilé doit exister au moment du
-# déploiement. `bundle deploy` ne le vérifie pas : utilisez `scripts/deploy.sh`,
-# qui compile puis déploie, plutôt que d'enchaîner les commandes à la main.
+# Depuis un poste, le bundle compilé doit donc exister au moment du déploiement.
+# `bundle deploy` ne le vérifie pas : utilisez `scripts/deploy.sh`, qui compile
+# puis déploie, plutôt que d'enchaîner les commandes à la main.
+#
+# Filet de sécurité : si l'interface manque ou ne correspond pas aux sources
+# déployées, Databricks Apps la recompile au déploiement de l'application
+# (app/package.json → app/construire_interface.mjs). C'est ce qui permet de
+# déployer depuis un dossier Git, où ce dossier n'existe jamais.
 # =============================================================================
 sync:
   include:
@@ -134,6 +141,18 @@ targets:
     default: true
     workspace:
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+      # Déployé depuis un dossier Git du workspace (scripts/redeployer.py), un
+      # bundle en mode `development` passe par défaut en « in-place » : aucun
+      # fichier n'est copié, et jobs comme application lisent directement le
+      # dossier Git. Un simple « Pull » changerait alors le code du job planifié
+      # sans déploiement, et l'application serait servie depuis un autre dossier
+      # que celui où elle tourne aujourd'hui.
+      # `overwrite` garde un seul comportement, d'où que l'on déploie : les
+      # fichiers sont copiés sous `root_path`, et rien ne change avant le
+      # déploiement suivant. Depuis un poste, c'est déjà le mode par défaut ;
+      # une CLI ancienne qui ignore cette clé le signale par un simple
+      # avertissement.
+      sync_mode: overwrite
     variables:
       # client_id du principal de service de « backflush-analytics-dev ».
       # Ce n'est pas un secret — un identifiant, jamais une clé — mais il est

@@ -1,0 +1,9 @@
+{
+  "name": "backflush-analytics-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "L'application est en Python. Ce fichier n'existe que pour une raison : en sa présence, Databricks Apps exécute « npm run build » au déploiement, ce qui lui fait compiler l'interface React quand elle n'a pas été fournie. Voir construire_interface.mjs.",
+  "scripts": {
+    "build": "node construire_interface.mjs"
+  }
+}

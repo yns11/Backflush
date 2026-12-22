@@ -6,7 +6,7 @@
   "description": "Interface React de l'application Databricks « écarts de consommation backflush ».",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node inscrire_empreinte.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

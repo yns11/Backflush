@@ -2,8 +2,10 @@
 # Manifeste Databricks Apps — backflush-analytics
 # =============================================================================
 # L'application sert à la fois l'API JSON et le bundle React compilé
-# (app/server/static). Ce bundle doit exister AVANT le déploiement :
-#     ./scripts/build_frontend.sh
+# (app/server/static). Ce bundle est compilé avant le déploiement par
+# scripts/deploy, ou à défaut par la plateforme elle-même : la présence de
+# package.json lui fait exécuter « npm run build » (construire_interface.mjs)
+# avant la commande ci-dessous.
 #
 # Ressources attachées à l'application (voir resources/backflush_app.yml) :
 #   • postgres         → le projet Lakebase contenant le schéma « backflush ».
@@ -21,6 +23,9 @@
 # d'ingestion (le renommage de table crée une table neuve, sans privilèges).
 # =============================================================================
 
+# ⚠️ `command` est obligatoire ici. Depuis qu'un package.json figure à la racine,
+# la plateforme lancerait « npm run start » en son absence, et le serveur Python
+# ne démarrerait jamais.
 command:
   - uvicorn
   # ⚠️ « main:app », PAS « app.server.main:app ».

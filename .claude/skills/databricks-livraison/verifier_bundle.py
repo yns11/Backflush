@@ -16,6 +16,7 @@ payées ne se reproduisent pas.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -97,6 +98,7 @@ def controler_applications(racine: Path) -> list[Anomalie]:
 
         manifeste = charger_yaml(manifeste_chemin)
         anomalies += _controler_commande(origine, dossier, manifeste)
+        anomalies += _controler_etape_node(origine, dossier, manifeste)
         anomalies += _controler_ressources(origine, application, manifeste)
 
     return anomalies
@@ -125,6 +127,51 @@ def _controler_commande(origine: str, dossier: Path, manifeste: dict) -> list[An
         f"{fichier_module.name} y est introuvable. Le CONTENU de ce dossier est "
         "déployé à la racine du conteneur ; le dossier lui-même n'est pas un paquet.",
         "ModuleNotFoundError en boucle, chaque worker meurt, « App Not Available ».")]
+
+
+def scripts_npm(dossier: Path) -> dict | None:
+    """Scripts du package.json placé à la racine du code d'une application.
+
+    ``None`` s'il n'y en a pas : l'application est alors purement Python, et la
+    plateforme n'exécute aucune étape Node au déploiement.
+    """
+    fichier = dossier / "package.json"
+    if not fichier.is_file():
+        return None
+    try:
+        return json.loads(fichier.read_text(encoding="utf-8")).get("scripts") or {}
+    except json.JSONDecodeError as erreur:
+        raise SystemExit(f"JSON illisible : {fichier} — {erreur}") from erreur
+
+
+def _controler_etape_node(origine: str, dossier: Path, manifeste: dict) -> list[Anomalie]:
+    """Un package.json à la racine change ce que la plateforme exécute.
+
+    En sa présence, Databricks Apps lance ``npm install`` puis ``npm run build``
+    au déploiement — c'est ce qui permet à une application Python de compiler
+    son interface — mais aussi, faute de ``command`` dans app.yaml,
+    ``npm run start`` à la place du serveur Python.
+    """
+    scripts = scripts_npm(dossier)
+    if scripts is None:
+        return []
+
+    anomalies: list[Anomalie] = []
+    if not manifeste.get("command"):
+        anomalies.append(Anomalie(
+            f"{origine} › app.yaml",
+            f"{dossier.name}/package.json existe et app.yaml ne définit aucune `command` : "
+            "la plateforme démarre alors l'application par « npm run start ».",
+            "le serveur Python n'est jamais lancé ; « npm error Missing script: start » "
+            "ou une application Node inattendue."))
+
+    etape = str(scripts.get("build") or "").split()
+    if len(etape) >= 2 and etape[0] == "node" and not (dossier / etape[1]).is_file():
+        anomalies.append(Anomalie(
+            f"{origine} › {dossier.name}/package.json",
+            f"Le script `build` lance « {etape[1]} », introuvable dans {dossier.name}/.",
+            "le déploiement de l'application échoue à l'étape « npm run build »."))
+    return anomalies
 
 
 #: Variables qu'une ressource « postgres » N'INJECTE PAS d'elle-même : elles
@@ -236,6 +283,18 @@ def controler_synchronisation(racine: Path) -> list[Anomalie]:
                     "sans `sync.include` correspondant dans le bundle.",
                     "déploiement réussi, application démarrée, API fonctionnelle… "
                     "et ces fichiers absents. Aucune erreur nulle part."))
+            elif not (scripts_npm(dossier) or {}).get("build"):
+                # `sync.include` ne ramène l'artefact que s'il existe sur la
+                # machine qui déploie. Un dossier Git du workspace, ou un
+                # déploiement de l'application depuis Git, ne l'a jamais.
+                anomalies.append(Anomalie(
+                    f"apps.{cle} › {motif}",
+                    "Artefact de build fourni uniquement par la machine qui déploie : "
+                    f"aucun script `build` dans {dossier.name}/package.json pour le "
+                    "reconstruire côté plateforme.",
+                    "un déploiement lancé depuis un dossier Git du workspace, ou depuis "
+                    "Git, réussit sans cet artefact.",
+                    bloquant=False))
     return anomalies
 
 

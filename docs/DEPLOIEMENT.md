@@ -115,6 +115,10 @@ requête de la journée. À arbitrer avec l'équipe plateforme selon le coût du
 
 ## 2. Compiler le frontend
 
+> Cette étape ne concerne que le déploiement **depuis un poste**. Depuis le
+> workspace (§9), personne ne compile à la main : l'application le fait
+> elle-même à son déploiement.
+
 ```bash
 ./scripts/build_frontend.sh            # Linux, macOS, Git Bash
 ```
@@ -399,6 +403,9 @@ bascules suivantes — elle évite d'avoir à refaire le `GRANT` chaque matin. U
 
 ## 6. Démarrer, redéployer, vérifier
 
+> Pour redéployer sans copie locale du dépôt — une commande dans le terminal
+> web du workspace —, voir le §9.
+
 ### `deploy` ne déclenche jamais un job
 
 C'est la distinction qui compte au quotidien :
@@ -541,3 +548,155 @@ Points de contrôle avant ouverture aux utilisateurs :
 - [ ] Écriture vérifiée : exclure puis réintégrer une référence de test depuis
       l'écran « Base article ». Un `permission denied` ici signale un `GRANT`
       incomplet sur les tables `param_*` (§5)
+
+## 9. Redéployer depuis GitHub, sans copie locale
+
+Le dépôt est cloné une fois comme **dossier Git** du workspace. Chaque
+redéploiement se fait ensuite dans le navigateur, par une commande :
+
+```bash
+python3 scripts/redeployer.py
+```
+
+Plus de `git pull` sur un poste, plus de Node.js, plus de profil de CLI.
+
+### Ce que fait la commande
+
+| Étape | Commande lancée | Effet |
+|---|---|---|
+| 1 | `databricks repos update` | Aligne le dossier Git sur la tête de sa branche GitHub |
+| 2 | `databricks bundle validate` | Vérifie le bundle et les variables indispensables |
+| 3 | `databricks bundle deploy` | Copie les fichiers, met à jour jobs, planification et application |
+| 4 | `databricks bundle run backflush_analytics` | Déploie et redémarre l'application |
+| 5 | `databricks bundle run backflush_pipeline` | Seulement avec `--pipeline` |
+
+Une étape en échec arrête tout : rien n'est lancé après elle.
+
+L'étape 4 est celle où l'interface est compilée. L'interface n'est pas dans
+Git ; c'est Databricks Apps qui la construit, parce que `app/package.json`
+existe : la plateforme exécute alors `npm run build` avant de démarrer le
+serveur, et ce script (`app/construire_interface.mjs`) compile `app/client`.
+Le premier déploiement fait par cette voie est donc plus long que d'habitude.
+
+### Mise en place, une seule fois
+
+1. **Créer le dossier Git.** Dans *Workspace*, ouvrir son dossier personnel,
+   puis *Create › Git folder*. URL du dépôt GitHub, fournisseur *GitHub*. Un
+   dépôt public se clone sans identifiant ; un dépôt privé demande d'abord de
+   lier son compte GitHub (*Settings › Linked accounts*).
+
+2. **Ouvrir un terminal web.** Ouvrir ou créer un notebook, le connecter à un
+   calcul (serverless convient), puis cliquer sur l'icône de terminal en bas de
+   la barre latérale droite.
+
+3. **Lancer la commande avec les variables**, les mêmes que celles passées
+   jusqu'ici à `scripts/deploy` :
+
+   ```bash
+   cd /Workspace/Users/<vous>/<dossier Git>
+   python3 scripts/redeployer.py \
+     --var="lakebase_host=<HOTE>" \
+     --var="lakebase_endpoint=projects/<PROJET>/branches/production/endpoints/<EP>" \
+     --var="lakebase_branch=projects/<PROJET>/branches/production" \
+     --var="lakebase_database_path=projects/<PROJET>/branches/production/databases/<BASE>" \
+     --var="notification_email=<equipe@exemple.fr>"
+   ```
+
+Les variables sont enregistrées dans
+`.databricks/bundle/dev/variable-overrides.json`, à l'intérieur du dossier Git.
+La CLI relit ce fichier à chaque commande, Git l'ignore, un tirage ne le touche
+pas. Elles ne sont donc **jamais** à repasser, et jamais versionnées.
+
+Tant qu'une des quatre variables Lakebase est vide, le script refuse de
+déployer et dit laquelle. Sans ce garde-fou, le déploiement réussirait — et
+c'est le job de la nuit qui échouerait, faute d'hôte.
+
+### Ensuite, à chaque livraison
+
+```bash
+cd /Workspace/Users/<vous>/<dossier Git>
+python3 scripts/redeployer.py              # application et définitions
+python3 scripts/redeployer.py --pipeline   # + réexécution du pipeline
+```
+
+`--pipeline` s'impose quand la livraison modifie le modèle ou les jobs (nouvelle
+table, nouvelle tâche) : sans lui, l'application redémarre sur les données de
+la dernière exécution.
+
+| Option | Usage |
+|---|---|
+| `--pipeline` | Relance aussi le job d'alimentation |
+| `--sans-pull` | Déploie le dossier tel qu'il est, sans tirer GitHub |
+| `--cible <cible>` | Autre cible que `dev` ; chaque cible a son fichier de variables |
+| `--var="nom=valeur"` | Ajoute ou corrige une variable enregistrée |
+
+### Le même déploiement qu'avant, lancé d'ailleurs
+
+Le bundle porte la même identité, que le déploiement parte d'un poste ou du
+workspace : même dossier `.bundle/backflush_analytics/dev`, mêmes jobs, même
+application. Les deux voies peuvent alterner sans rien dupliquer, et
+`scripts/deploy` reste utilisable tel quel depuis un poste.
+
+Deux réglages rendent cela vrai :
+
+- **`sync_mode: overwrite`** sur la cible `dev` (`databricks.yml`). Depuis le
+  workspace, un bundle en mode `development` passerait sinon en « in-place » :
+  aucun fichier copié, les jobs lisant directement le dossier Git. Un simple
+  « Pull » changerait alors le code du job planifié, sans déploiement.
+
+- **L'empreinte des sources de l'interface** (`app/client/empreinte.mjs`). Après
+  un déploiement depuis un poste, l'interface compilée reste dans le dossier du
+  bundle ; un déploiement depuis le workspace remplace les sources autour d'elle
+  sans la toucher. Chaque compilation inscrit donc l'empreinte de ses sources,
+  et l'application la compare à son déploiement : identique, rien à faire ;
+  différente, elle recompile ; compilation impossible, le déploiement échoue.
+  Une interface périmée n'est jamais servie.
+
+### Si le terminal web n'est pas disponible
+
+Le terminal web est désactivé par défaut et s'active par un administrateur du
+workspace ; la CLI n'y fonctionne pas si le workspace est en Private Link. À
+défaut, le même déploiement se fait à la souris :
+
+1. fenêtre Git du dossier, bouton **Pull** ;
+2. ouvrir `databricks.yml`, icône des déploiements, cible `dev`, **Deploy** ;
+3. dans *Bundle resources*, bouton d'exécution de `backflush_analytics`.
+
+Les variables doivent exister auparavant. Sans terminal, créer le fichier
+depuis une cellule de notebook Python :
+
+```python
+import json, pathlib
+fichier = pathlib.Path("/Workspace/Users/<vous>/<dossier Git>/.databricks/bundle/dev/variable-overrides.json")
+fichier.parent.mkdir(parents=True, exist_ok=True)
+fichier.write_text(json.dumps({
+    "lakebase_host": "<HOTE>",
+    "lakebase_endpoint": "projects/<PROJET>/branches/production/endpoints/<EP>",
+    "lakebase_branch": "projects/<PROJET>/branches/production",
+    "lakebase_database_path": "projects/<PROJET>/branches/production/databases/<BASE>",
+    "notification_email": "<equipe@exemple.fr>",
+}, indent=2))
+```
+
+### Diagnostic
+
+| Symptôme | Cause | Remède |
+|---|---|---|
+| `Variables indispensables non renseignées` | Premier lancement, ou autre cible | Repasser les `--var` une fois |
+| `Impossible de tirer la branche` | Fichier modifié à la main dans le dossier Git | Annuler la modification dans la fenêtre Git, relancer |
+| `n'est pas reconnu comme un dossier Git` | Script lancé hors du dossier Git | `cd` dans le dossier ; ou **Pull** à la main puis `--sans-pull` |
+| Déploiement de l'application en échec, `Interface non compilée` dans ses journaux | Le conteneur n'a pas pu installer les dépendances npm ou compiler | Lire l'erreur npm au-dessus ; en dernier recours, déployer depuis un poste (§2 et §3) |
+| `unknown field: sync_mode` sur un poste | CLI locale antérieure à la 1.23 | Sans effet : le réglage ne sert que dans le workspace |
+
+### Ce qui n'a pas pu être vérifié avant livraison
+
+Cette voie a été mise au point sans accès au workspace. Ont été vérifiés : le
+script face à une fausse CLI, la compilation par `npm run build` sur une copie
+du dépôt sans interface ni dépendances, le démarrage de l'application depuis
+cette copie, et les fichiers du bundle contre le schéma de la CLI. Restent à
+constater au premier usage :
+
+- que le terminal web est activé et que la CLI y est authentifiée ;
+- que le conteneur de l'application joint le registre npm (il joint déjà PyPI
+  pour `requirements.txt`) ;
+- la durée réelle de la compilation au déploiement.
