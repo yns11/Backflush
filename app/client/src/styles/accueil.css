@@ -26,7 +26,7 @@
 .accueil {
   flex: 1;
   width: 100%;
-  max-width: 940px;
+  max-width: 1240px;
   margin: 0 auto;
   padding: clamp(24px, 7vh, 72px) var(--espace-5) var(--espace-6);
 }

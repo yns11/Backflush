@@ -2,7 +2,8 @@
 
 Trois responsabilités :
 
-* :func:`validate_identifier` — refuser tout identifiant SQL non sûr avant de
+* :func:`validate_identifier` (et ses variantes ``validate_code``,
+  ``validate_iso_date``, ``validate_number``) — refuser tout identifiant SQL non sûr avant de
   l'injecter dans un template (les identifiants ne peuvent pas être passés en
   paramètre lié : la validation est la seule protection).
 * :func:`render_template` — substituer les ``{placeholders}`` d'un fichier SQL.
@@ -14,11 +15,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator, Mapping
+from datetime import date
 
 # Un identifiant Unity Catalog / Postgres sûr : lettres, chiffres, underscore.
 # Volontairement plus strict que la grammaire réelle (pas de quotes, pas de
 # points) : chaque partie du nom qualifié est validée séparément.
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+
+# Un code métier interpolé comme littéral SQL (emplacement ERP, magasin…).
+_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 
 # Une date ISO simple, seule forme acceptée pour les bornes d'historique.
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -50,6 +55,30 @@ def validate_iso_date(value: str, *, label: str = "date") -> str:
     """Retourne ``value`` s'il s'agit d'une date ``AAAA-MM-JJ``, sinon lève."""
     if not isinstance(value, str) or not _ISO_DATE_RE.match(value):
         raise UnsafeIdentifierError(f"{label} invalide : {value!r}. Attendu : AAAA-MM-JJ.")
+    try:
+        # Le motif suffit contre l'injection ; ce second contrôle attrape le
+        # « 2026-13-45 », qui ne ferait échouer le job qu'en plein traitement.
+        date.fromisoformat(value)
+    except ValueError as exc:
+        raise UnsafeIdentifierError(
+            f"{label} invalide : {value!r} n'est pas une date du calendrier."
+        ) from exc
+    return value
+
+
+def validate_code(value: str, *, label: str = "code") -> str:
+    """Retourne ``value`` s'il s'agit d'un code métier sûr à écrire entre quotes.
+
+    Sert aux valeurs interpolées comme **littéraux** (un code d'emplacement ERP,
+    par exemple « B06HAMBACH ») : lettres, chiffres, tiret, point et underscore,
+    64 caractères au plus. Ni quote ni espace : la valeur ne peut pas sortir de
+    la chaîne SQL qui la contient.
+    """
+    if not isinstance(value, str) or not _CODE_RE.match(value):
+        raise UnsafeIdentifierError(
+            f"{label} invalide : {value!r}. Attendu : lettres, chiffres, « - », "
+            f"« . » ou « _ » (64 caractères maximum)."
+        )
     return value
 
 

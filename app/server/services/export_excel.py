@@ -85,11 +85,41 @@ def construire_classeur(
         par défaut, celles marquées visibles dans le dictionnaire de la grille.
     """
     selection = _selectionner_colonnes(grille, colonnes_visibles)
-    formats = [format_colonne(colonne) for colonne in selection]
 
     classeur = Workbook(write_only=True)
-    feuille = classeur.create_sheet(title=_titre_onglet(grille.libelle))
-    _preparer_colonnes(feuille, selection)
+    nb_lignes, tronque = ecrire_feuille(
+        classeur, grille.libelle, selection, lignes, lignes_max=lignes_max
+    )
+    if tronque:
+        LOGGER.warning("Export tronqué à %d lignes (grille %s).", lignes_max, grille.cle)
+
+    _ajouter_onglet_contexte(classeur, grille, filtres, selection, nb_lignes, tronque)
+
+    flux = io.BytesIO()
+    classeur.save(flux)
+    flux.seek(0)
+    LOGGER.info("Export %s : %d ligne(s), %d colonne(s).", grille.cle, nb_lignes, len(selection))
+    return flux
+
+
+def ecrire_feuille(
+    classeur: Workbook,
+    titre: str,
+    colonnes: Sequence[Colonne],
+    lignes: Iterable[dict[str, Any]],
+    *,
+    lignes_max: int = 100_000,
+) -> tuple[int, bool]:
+    """Ajoute à ``classeur`` un onglet tabulaire et rend (lignes écrites, tronqué).
+
+    Brique commune à tous les exports de l'application, quel que soit le
+    module : en-tête stylé, volets figés, filtre automatique, largeurs et
+    formats numériques tirés de la déclaration des colonnes. Le classeur doit
+    être en mode ``write_only``.
+    """
+    formats = [format_colonne(colonne) for colonne in colonnes]
+    feuille = classeur.create_sheet(title=_titre_onglet(titre))
+    _preparer_colonnes(feuille, colonnes)
     # AVANT le premier append : en mode write_only, la vue de la feuille est
     # sérialisée dès l'écriture de la première ligne ; fixer les volets ensuite
     # est silencieusement sans effet. L'``auto_filter``, lui, est écrit après les
@@ -97,7 +127,7 @@ def construire_classeur(
     feuille.freeze_panes = "A2"
 
     entete = []
-    for colonne in selection:
+    for colonne in colonnes:
         cellule = WriteOnlyCell(feuille, value=colonne.libelle)
         cellule.fill = _ENTETE_FOND
         cellule.font = _ENTETE_POLICE
@@ -110,12 +140,11 @@ def construire_classeur(
     for ligne in lignes:
         if nb_lignes >= lignes_max:
             tronque = True
-            LOGGER.warning("Export tronqué à %d lignes (grille %s).", lignes_max, grille.cle)
             break
         cellules = []
         # strict=True : les deux listes sont construites ensemble ; une
         # divergence de longueur serait un bug, pas une donnée à tronquer.
-        for colonne, format_ in zip(selection, formats, strict=True):
+        for colonne, format_ in zip(colonnes, formats, strict=True):
             cellule = WriteOnlyCell(feuille, value=_valeur_excel(ligne.get(colonne.cle)))
             cellule.number_format = format_
             cellules.append(cellule)
@@ -123,15 +152,19 @@ def construire_classeur(
         nb_lignes += 1
 
     if nb_lignes:
-        feuille.auto_filter.ref = f"A1:{get_column_letter(len(selection))}{nb_lignes + 1}"
+        feuille.auto_filter.ref = f"A1:{get_column_letter(len(colonnes))}{nb_lignes + 1}"
+    return nb_lignes, tronque
 
-    _ajouter_onglet_contexte(classeur, grille, filtres, selection, nb_lignes, tronque)
 
-    flux = io.BytesIO()
-    classeur.save(flux)
-    flux.seek(0)
-    LOGGER.info("Export %s : %d ligne(s), %d colonne(s).", grille.cle, nb_lignes, len(selection))
-    return flux
+def ecrire_contexte(classeur: Workbook, lignes: Sequence[tuple[str, Any]]) -> None:
+    """Ajoute l'onglet « Contexte » : libellé à gauche, valeur à droite.
+
+    Un libellé en majuscules est rendu en gras et sert de titre de section.
+    """
+    feuille = classeur.create_sheet(title="Contexte")
+    feuille.column_dimensions["A"] = ColumnDimension(feuille, index="A", width=34, customWidth=True)
+    feuille.column_dimensions["B"] = ColumnDimension(feuille, index="B", width=95, customWidth=True)
+    _ecrire_contexte(feuille, lignes)
 
 
 def _selectionner_colonnes(grille: Grille, demandees: Sequence[str] | None) -> list[Colonne]:
@@ -164,10 +197,6 @@ def _ajouter_onglet_contexte(
     tronque: bool,
 ) -> None:
     """Trace des paramètres d'extraction — indispensable à toute relecture."""
-    feuille = classeur.create_sheet(title="Contexte")
-    feuille.column_dimensions["A"] = ColumnDimension(feuille, index="A", width=34, customWidth=True)
-    feuille.column_dimensions["B"] = ColumnDimension(feuille, index="B", width=95, customWidth=True)
-
     lignes: list[tuple[str, Any]] = [
         ("Extraction", grille.libelle),
         ("Description", grille.description),
@@ -180,7 +209,7 @@ def _ajouter_onglet_contexte(
         ("DÉFINITION DES COLONNES", ""),
     ]
     lignes.extend((colonne.libelle, colonne.aide or "—") for colonne in colonnes)
-    _ecrire_contexte(feuille, lignes)
+    ecrire_contexte(classeur, lignes)
 
 
 def _lignes_filtres(filtres: Filtres) -> list[tuple[str, Any]]:

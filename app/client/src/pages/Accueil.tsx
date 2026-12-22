@@ -1,9 +1,9 @@
 /**
  * Page d'accueil : le choix du module.
  *
- * Deux portes, et rien d'autre. L'accueil ne charge aucune donnée : il doit
- * s'afficher même si Lakebase est injoignable, puisque le module douane, lui,
- * sait travailler sans base.
+ * Une porte par module, et rien d'autre. L'accueil ne charge aucune donnée :
+ * il doit s'afficher même si Lakebase est injoignable, puisque le module
+ * douane, lui, sait travailler sans base.
  */
 
 import type { ReactNode } from 'react'
@@ -22,7 +22,7 @@ export function Accueil() {
       <main className="accueil">
         <h1 className="accueil__titre">Choisissez un module</h1>
         <p className="accueil__chapeau">
-          Deux outils, une même application. Vous pouvez revenir ici à tout moment par le logo ou
+          Trois outils, une même application. Vous pouvez revenir ici à tout moment par le logo ou
           le bouton « Modules ».
         </p>
 
@@ -49,6 +49,18 @@ export function Accueil() {
               'Lecture automatique du BL et des factures',
               'Contrôle de cohérence entre les documents',
               'PDF prêts à envoyer, e-mail Outlook préparé',
+            ]}
+          />
+          <Porte
+            module="hambach"
+            onOuvrir={allerModule}
+            icone={<IconeHambach />}
+            titre="MAF / Hambach"
+            description="Rapprochement quotidien du stock délesté à Hambach : ce que l'ERP y attribue, face au relevé du logisticien."
+            points={[
+              'Concordance jour par jour, écarts nouveaux et résolus',
+              'Historique et écart valorisé de chaque article',
+              'Contrôle de l’arrivée des deux sources',
             ]}
           />
         </div>
@@ -101,6 +113,20 @@ function IconeBackflush() {
       <rect x="21" y="24" width="6" height="12" rx="1.5" />
       <rect x="33" y="8" width="6" height="16" rx="1.5" />
       <path d="M6 42h36" />
+    </svg>
+  )
+}
+
+/** Deux piles de stock et le signe qui les compare : l'objet du module Hambach. */
+function IconeHambach() {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5" y="31" width="15" height="10" rx="1.5" />
+      <rect x="5" y="19" width="15" height="10" rx="1.5" />
+      <rect x="28" y="31" width="15" height="10" rx="1.5" />
+      <rect x="28" y="19" width="15" height="10" rx="1.5" />
+      <rect x="28" y="7" width="15" height="10" rx="1.5" />
+      <path d="M7 9.5h11M7 14.5h11M10 17.5l5-11" />
     </svg>
   )
 }

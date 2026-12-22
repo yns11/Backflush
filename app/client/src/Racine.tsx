@@ -9,6 +9,7 @@
 
 import { ModuleBackflush } from './App'
 import { ModuleDouane } from './douane/ModuleDouane'
+import { ModuleHambach } from './hambach/ModuleHambach'
 import { Accueil } from './pages/Accueil'
 import { ModuleProvider, useModule } from './state/module'
 
@@ -23,6 +24,7 @@ export function App() {
 function Aiguillage() {
   const { module } = useModule()
   if (module === 'douane') return <ModuleDouane />
+  if (module === 'hambach') return <ModuleHambach />
   if (module === 'backflush') return <ModuleBackflush />
   return <Accueil />
 }

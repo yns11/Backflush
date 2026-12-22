@@ -210,7 +210,7 @@ déploie, et ne jamais enchaîner les deux commandes à la main.
 
 ---
 
-## 3. Jobs — trois pièges structurels
+## 3. Jobs — quatre pièges structurels
 
 ### 3.1 `spark_python_task` n'a pas la racine du bundle dans `sys.path`
 
@@ -270,6 +270,24 @@ except Exception as exc:
         LOGGER.exception("journalisation impossible ; l'erreur d'origine reste ci-dessus")
     raise
 ```
+
+### 3.4 `@dataclass` dans le script d'une tâche
+
+| | |
+|---|---|
+| **Symptôme** | `AttributeError: 'NoneType' object has no attribute '__dict__'` dans `dataclasses.py`, à l'import, avant la première ligne du traitement |
+| **Faux diagnostic** | version de Python, annotation mal écrite |
+
+Le fichier d'une `spark_python_task` est lu puis passé à `exec` : la classe
+qu'il définit appartient à un module qui peut ne pas figurer dans
+`sys.modules`. Avec `from __future__ import annotations`, `@dataclass` y
+cherche pourtant ce module pour résoudre ses annotations. Rien de tel en
+local, où le script est un vrai module.
+
+Dans le script lui-même, décrire une structure par `typing.NamedTuple` ; les
+`@dataclass` restent sans danger dans les modules qu'il **importe**. Le test
+qui l'atteste évalue le script par `exec`, sans `__file__`, sous un `__name__`
+absent de `sys.modules`.
 
 ---
 

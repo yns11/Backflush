@@ -1,9 +1,22 @@
 # =============================================================================
-# Job quotidien : construction du modèle gold puis publication dans Lakebase.
+# Job quotidien : construction des modèles gold puis publication dans Lakebase.
 # =============================================================================
-# Les deux tâches sont dans le MÊME job, enchaînées par une dépendance stricte :
-# publier dans Lakebase un modèle gold qui vient d'échouer servirait des données
-# fausses à l'application avec la même assurance que des données justes.
+# Un seul job, deux modules, quatre tâches en file :
+#
+#   construire_modele_gold ──▶ publier_lakebase ──▶ construire_stock_hambach ──▶ publier_stock_hambach
+#        (backflush)             (backflush)           (MAF / Hambach)              (MAF / Hambach)
+#
+# À l'intérieur d'un module, la dépendance est stricte : publier dans Lakebase
+# un modèle qui vient d'échouer servirait des données fausses à l'application
+# avec la même assurance que des données justes.
+#
+# Entre les deux modules, la dépendance n'est qu'un ORDRE : la construction
+# Hambach attend la fin du backflush (ALL_DONE) mais ne dépend pas de son
+# succès. Un contrôle qualité bloquant sur les écarts de consommation ne prive
+# pas la logistique de son stock du jour, et inversement une colonne renommée
+# dans le relevé du logisticien ne bloque pas le backflush, qui passe en premier.
+# La file évite aussi que deux tâches écrivent en même temps dans le même
+# schéma Lakebase.
 #
 # Compute serverless : aucune configuration de cluster à maintenir, démarrage
 # immédiat, et l'environnement Python est déclaré ci-dessous (psycopg n'est pas
@@ -15,9 +28,10 @@ resources:
     backflush_pipeline:
       name: "[${bundle.target}] Backflush — modèle gold et publication Lakebase"
       description: >-
-        Reconstruit le modèle d'écarts de consommation composant dans Unity
-        Catalog, vérifie sa qualité, puis le publie dans Lakebase pour
-        l'application « backflush-analytics ».
+        Reconstruit dans Unity Catalog les modèles de l'application
+        « backflush-analytics » — écarts de consommation composant, puis
+        rapprochement du stock de Hambach (ERP / logisticien) —, vérifie leur
+        qualité et les publie dans Lakebase.
 
       # 05h00 heure de Paris : après la clôture des mouvements de la veille et
       # avant la prise de poste des key-users.
@@ -99,5 +113,55 @@ resources:
               - --app-role=${var.app_service_principal}
           # Le réseau et le réveil d'une instance Lakebase mise à l'échelle zéro
           # peuvent échouer une première fois : une seule reprise suffit.
+          max_retries: 1
+          min_retry_interval_millis: 60000
+
+        # --- Module MAF / Hambach -------------------------------------------
+        - task_key: construire_stock_hambach
+          description: >-
+            Rapproche le relevé du logisticien (jour J) de la photo de stock ERP
+            (J-1), puis échoue si un contrôle ERREUR est en anomalie. Lit le
+            référentiel article du modèle gold (dim_article).
+          depends_on:
+            - task_key: construire_modele_gold
+            - task_key: publier_lakebase
+          # ALL_DONE : attendre la FIN du backflush, pas son succès. La
+          # dépendance n'est là que pour l'ordre (dim_article rafraîchie, une
+          # seule tâche à la fois sur Lakebase) ; si le backflush échoue, le
+          # rapprochement tourne quand même, sur le référentiel de la veille.
+          run_if: ALL_DONE
+          environment_key: backflush
+          spark_python_task:
+            python_file: ../src/jobs/build_gold.py
+            parameters:
+              - --module=hambach
+              - --catalog=${var.catalog}
+              - --schema=${var.schema}
+              - --silver-catalog=${var.silver_catalog}
+              - --silver-schema=${var.silver_schema}
+              - --hambach-catalog=${var.hambach_catalog}
+              - --hambach-schema=${var.hambach_schema}
+              - --hambach-emplacement=${var.hambach_emplacement}
+              - --hambach-date-from=${var.hambach_date_from}
+
+        - task_key: publier_stock_hambach
+          description: >-
+            Publie les tables du module MAF / Hambach dans Lakebase, par table
+            de transit et bascule atomique, comme le backflush.
+          depends_on:
+            - task_key: construire_stock_hambach
+          run_if: ALL_SUCCESS
+          environment_key: backflush
+          spark_python_task:
+            python_file: ../src/jobs/sync_to_lakebase.py
+            parameters:
+              - --module=hambach
+              - --catalog=${var.catalog}
+              - --schema=${var.schema}
+              - --pg-schema=${var.lakebase_pg_schema}
+              - --pg-host=${var.lakebase_host}
+              - --pg-database=${var.lakebase_database}
+              - --lakebase-endpoint=${var.lakebase_endpoint}
+              - --app-role=${var.app_service_principal}
           max_retries: 1
           min_retry_interval_millis: 60000

@@ -35,14 +35,15 @@ from psycopg import sql as pgsql
 from src.jobs.lakebase_schema import (
     META_INGESTION,
     SCHEMA,
-    TABLES,
     TABLES_BY_NAME,
     TABLES_PARAM,
+    TOUTES_TABLES,
     create_indexes_sql,
     create_param_table_sql,
     create_schema_sql,
     create_table_sql,
 )
+from src.jobs.seed_hambach import build_dataset_hambach
 
 LOGGER = logging.getLogger("backflush.seed")
 
@@ -616,7 +617,7 @@ def write(conn: psycopg.Connection, dataset: dict[str, list[tuple[Any, ...]]], p
         trgm = False
         LOGGER.warning("pg_trgm indisponible : index de recherche ignorés.")
 
-    for table in (*TABLES, META_INGESTION):
+    for table in (*TOUTES_TABLES, META_INGESTION):
         with conn.cursor() as cur:
             cur.execute(
                 pgsql.SQL("DROP TABLE IF EXISTS {}.{} CASCADE").format(
@@ -635,7 +636,7 @@ def write(conn: psycopg.Connection, dataset: dict[str, list[tuple[Any, ...]]], p
     conn.commit()
 
     now = datetime.now(UTC)
-    for table in TABLES:
+    for table in TOUTES_TABLES:
         rows = dataset[table.name]
         columns = pgsql.SQL(", ").join(pgsql.Identifier(name) for name in table.column_names)
         statement = pgsql.SQL("COPY {}.{} ({}) FROM STDIN").format(
@@ -685,6 +686,14 @@ def main(argv: list[str] | None = None) -> None:
 
     LOGGER.info("Génération des données de démonstration depuis le %s…", args.depuis)
     dataset = build_dataset(args.seed, depuis=args.depuis)
+    # Module MAF / Hambach : mêmes articles que le backflush, pour que les deux
+    # modules parlent du même référentiel sur le poste local comme en production.
+    dataset.update(
+        build_dataset_hambach(
+            dataset["dim_article"], seed=args.seed,
+            fin=datetime.now(UTC).date(), maintenant=datetime.now(UTC),
+        )
+    )
     with psycopg.connect(url) as conn:
         write(conn, dataset, args.pg_schema)
     LOGGER.info("Jeu de démonstration prêt.")

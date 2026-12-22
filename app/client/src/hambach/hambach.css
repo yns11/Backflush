@@ -1,0 +1,455 @@
+/* ==========================================================================
+   Module « MAF / Hambach ».
+
+   Tout ce qui existe déjà dans `app.css` est réutilisé tel quel (carte, kpi,
+   tableau, filtres, bascule, bandeau). Ce fichier n'ajoute que ce qui est
+   propre au module, sous le préfixe `h-`, et ne redéfinit aucune classe
+   commune : les deux autres modules ne peuvent pas en être affectés.
+   Couleurs : uniquement des jetons de `tokens.css`, donc les deux thèmes.
+   ========================================================================== */
+
+/* --- Ligne de fraîcheur --------------------------------------------------- */
+.h-fraicheur {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--espace-5);
+  margin: 0 0 var(--espace-3);
+  color: var(--encre-secondaire);
+  font-size: 12px;
+}
+
+.h-fraicheur strong {
+  color: var(--encre);
+  font-weight: 600;
+}
+
+.h-compteur {
+  display: inline-block;
+  min-width: 17px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--statut-attention);
+  color: #1a1a19;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+/* --- Liens et petites mentions ------------------------------------------- */
+.h-lien {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--serie-1);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+
+.h-lien:hover {
+  text-decoration-style: solid;
+}
+
+.h-lien:focus-visible,
+.h-entete-tri:focus-visible {
+  outline: 2px solid var(--serie-1);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.h-note,
+.h-nouveau {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--bordure-forte);
+  border-radius: 999px;
+  color: var(--encre-secondaire);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.h-note {
+  margin-left: var(--espace-2);
+}
+
+.h-erreur-export {
+  align-self: center;
+  color: var(--statut-critique);
+  font-size: 12px;
+}
+
+/* --- Navigation dans les jours ------------------------------------------- */
+.h-jour {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2);
+}
+
+.h-jour__choix {
+  min-width: 190px;
+  font-weight: 600;
+}
+
+.h-jour__regle {
+  margin-left: var(--espace-3);
+  font-size: 12px;
+}
+
+/* --- Tuiles --------------------------------------------------------------- */
+.h-tuiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--espace-3);
+}
+
+.h-tuiles--fiche {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+/* La tuile informe sans rien ouvrir : pas de curseur de bouton. */
+.h-tuile {
+  cursor: default;
+}
+
+.h-tuile .kpi__pied {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--espace-2);
+  min-height: 16px;
+}
+
+/* --- Graphiques ----------------------------------------------------------- */
+/* Deux cartes côte à côte, une seule colonne dès que la place manque. Le
+   `min(…, 100%)` évite qu'un écran étroit impose 420 px et fasse défiler la
+   page de côté. */
+.h-graphiques {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: var(--espace-4);
+}
+
+.h-graphique {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.h-graphique svg {
+  display: block;
+}
+
+.h-graphique--vide {
+  height: 220px;
+}
+
+/* --- Tables --------------------------------------------------------------- */
+.h-barre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2) var(--espace-3);
+  margin-bottom: var(--espace-3);
+}
+
+.h-recherche {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.h-case {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.h-defilement {
+  overflow-x: auto;
+  transition: opacity 0.12s ease;
+}
+
+/* Table longue dans une page qui en contient d'autres : hauteur bornée,
+   en-tête collant (hérité de `.tableau thead th`). */
+.h-defilement--borne {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.h-entete-tri {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.h-ligne-cliquable {
+  cursor: pointer;
+}
+
+.h-designation {
+  max-width: 260px;
+}
+
+.h-ecart {
+  font-weight: 600;
+}
+
+/* Table dont une colonne porte une phrase : la phrase passe à la ligne. */
+.h-tableau-libre td.h-constat {
+  min-width: 320px;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+/* --- Statuts -------------------------------------------------------------- */
+.h-statut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.h-severite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.h-severite::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--marque, var(--encre-attenuee));
+}
+
+.h-severite--erreur {
+  --marque: var(--statut-critique);
+}
+
+.h-severite--alerte {
+  --marque: var(--statut-attention);
+  /* Forme distincte de l'erreur : lisible sans la couleur. */
+}
+
+.h-severite--alerte::before {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.h-severite--info::before {
+  background: transparent;
+  border: 2px solid var(--encre-attenuee);
+  box-sizing: border-box;
+}
+
+.h-severite--ok {
+  color: var(--encre-attenuee);
+  font-weight: 500;
+}
+
+.h-severite--ok::before {
+  --marque: var(--statut-bon);
+}
+
+/* --- Onglet « Par article » ---------------------------------------------- */
+.h-deux-colonnes {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--espace-4);
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .h-deux-colonnes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.h-article {
+  max-width: 280px;
+}
+
+.h-article__nom {
+  margin-left: var(--espace-2);
+  font-size: 11px;
+}
+
+.h-fiche {
+  padding: var(--espace-3) var(--espace-4);
+}
+
+.h-fiche__titre {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2) var(--espace-3);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.h-fiche__titre .bouton,
+.h-fiche__titre .h-note {
+  margin-left: auto;
+}
+
+.h-fiche__code {
+  font-size: 13px;
+}
+
+.h-fiche__faits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--espace-4);
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+/* --- Onglet « Qualité des données » -------------------------------------- */
+.h-couverture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--espace-4) var(--espace-6);
+  margin-bottom: var(--espace-4);
+}
+
+.h-calendrier {
+  display: flex;
+  gap: 3px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.h-calendrier__jours,
+.h-calendrier__semaine {
+  display: grid;
+  grid-template-rows: repeat(7, 14px) 14px;
+  gap: 3px;
+}
+
+.h-calendrier__jours {
+  margin-right: 2px;
+  color: var(--encre-attenuee);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.h-calendrier__repere {
+  color: var(--encre-attenuee);
+  font-size: 9px;
+  line-height: 14px;
+  white-space: nowrap;
+  width: 14px;
+  overflow: visible;
+}
+
+.h-case-jour {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.h-case-jour--vide {
+  visibility: hidden;
+}
+
+/* Quatre états, quatre formes de remplissage — pas seulement quatre teintes. */
+.h-case-jour--complet {
+  background: var(--serie-1);
+}
+
+.h-case-jour--sans-erp {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--statut-attention) 0 3px,
+    transparent 3px 5px
+  );
+  border: 1px solid var(--statut-attention);
+}
+
+.h-case-jour--manquant {
+  border: 2px solid var(--statut-critique);
+}
+
+.h-case-jour--repos {
+  background: var(--grille);
+}
+
+.h-couverture__legende {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--encre-secondaire);
+}
+
+.h-couverture__legende li {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+}
+
+.h-couverture__legende strong {
+  color: var(--encre);
+}
+
+/* --- Écrans étroits ------------------------------------------------------- */
+/* Trois onglets ne tiennent pas à côté du logo sur un téléphone : la barre
+   d'onglets défile de côté plutôt que de casser chaque libellé sur trois
+   lignes. */
+.h-nav .nav__lien {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  /* Les onglets passent sous le logo, sur leur propre ligne. La règle ne vise
+     que l'en-tête qui contient la navigation de ce module. */
+  .entete:has(.h-nav) {
+    flex-wrap: wrap;
+    height: auto;
+    padding-top: var(--espace-2);
+    row-gap: var(--espace-1);
+  }
+
+  .h-nav {
+    order: 3;
+    flex-basis: 100%;
+    margin-left: 0;
+    padding-bottom: var(--espace-2);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .h-jour__regle {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+
+  .h-recherche {
+    max-width: none;
+  }
+}

@@ -13,6 +13,15 @@ Dynamics 365 F&O → Lakehouse → Lakebase → App).
 | `< 0` | **Surconsommation** — plus de composant sorti que ce que la nomenclature prévoit (rebut, vol, erreur BOM, sur-service) |
 | `≈ 0` | **Conforme** (seuil paramétrable, défaut ±0,5 unité) |
 
+L'application s'ouvre sur une page d'accueil qui donne accès à trois modules.
+Ce document décrit le premier ; les deux autres ont le leur :
+
+| Module | Objet | Documentation |
+|---|---|---|
+| **Backflush** | Écarts de consommation composant | ce fichier |
+| **Gestion Douane** | Packing List et Proforma Invoice d'un transport | [`docs/DOUANE.md`](docs/DOUANE.md) |
+| **MAF / Hambach** | Stock ERP face au relevé du logisticien, jour par jour | [`docs/HAMBACH.md`](docs/HAMBACH.md) |
+
 ---
 
 ## 1. Ce que fait l'application
@@ -80,6 +89,7 @@ Le guide d'intégration des écarts aux campagnes d'inventaire est dans [`docs/B
 │   └── backflush_app.yml          Ressource Databricks App
 ├── src/
 │   ├── sql/gold/                  SQL déclaratif du modèle (10 fichiers numérotés)
+│   ├── sql/hambach/               SQL du module MAF / Hambach (même exécuteur)
 │   ├── sql/lakebase/              DDL Postgres (tables, index, vues, rôles)
 │   └── jobs/                      Tâches Python des jobs (build gold, sync Lakebase)
 ├── app/
@@ -136,6 +146,8 @@ message explicite sur les routes de données : l'application reste diagnosticabl
 
 ```bash
 pytest                       # règles métier, filtres, validateur SQL, KPI
+pytest tests/test_hambach_sql_spark.py   # exécute le SQL Hambach sur un Spark local
+                                         # (ignoré sans pyspark — voir docs/HAMBACH.md § 6)
 cd app/client && npm run typecheck && npm run build
 ```
 

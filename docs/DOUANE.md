@@ -4,8 +4,9 @@ Produit la **Packing List** et la **Proforma Invoice** d'un transport à partir
 du bordereau de livraison (BL) et des factures édités par l'ERP. Il remplace le
 classeur Excel rempli à la main.
 
-L'application s'ouvre désormais sur une page d'accueil qui propose deux
-modules : **Backflush** (l'existant, inchangé) et **Gestion Douane**.
+L'application s'ouvre sur une page d'accueil qui propose ses modules :
+**Backflush**, **Gestion Douane** et **MAF / Hambach**
+([`HAMBACH.md`](HAMBACH.md)).
 
 ## 1. Parcours utilisateur
 

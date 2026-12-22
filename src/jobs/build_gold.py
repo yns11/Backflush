@@ -1,9 +1,19 @@
-"""Job ❶ — Construction du modèle gold « écarts backflush » dans Unity Catalog.
+"""Job ❶ — Construction d'un modèle gold dans Unity Catalog.
 
-Exécute, dans l'ordre lexicographique, les fichiers de ``src/sql/gold/`` après
-substitution des placeholders. À la fin, lit ``dq_controles`` et échoue si un
-contrôle de sévérité ``ERREUR`` est en anomalie : mieux vaut un job rouge qu'un
-tableau de bord faux.
+Exécute, dans l'ordre lexicographique, les fichiers SQL d'un **module** après
+substitution des placeholders. À la fin, lit la table de contrôles du module et
+échoue si un contrôle de sévérité ``ERREUR`` est en anomalie : mieux vaut un job
+rouge qu'un tableau de bord faux.
+
+Deux modules, un seul script (voir :data:`MODULES`) :
+
+* ``backflush`` — écarts de consommation composant, ``src/sql/gold/`` ;
+* ``hambach``   — rapprochement du stock ERP et du relevé du logisticien pour
+  les magasins gérés à Hambach, ``src/sql/hambach/``.
+
+Chaque module a sa tâche dans le job : ils partagent le schéma cible et le
+référentiel article, pas leurs pannes. Une colonne renommée dans le relevé du
+logisticien ne doit pas priver l'atelier de ses écarts de backflush.
 
 Exemple d'appel (tâche ``spark_python_task``) ::
 
@@ -12,6 +22,10 @@ Exemple d'appel (tâche ``spark_python_task``) ::
         --bronze-catalog emotors_data_platform --bronze-schema bronze_erp \
         --silver-catalog emotors_data_champions --silver-schema silver_erp_ye \
         --date-from 2026-03-30 --seuil-conformite 0.5
+
+    python -m src.jobs.build_gold --module hambach \
+        --hambach-catalog emotors_data_champions --hambach-schema bronze_erp_ye \
+        --hambach-emplacement B06HAMBACH --hambach-date-from 2026-09-16
 """
 
 from __future__ import annotations
@@ -19,7 +33,9 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 
 def _amorcer_chemin_projet() -> Path:
@@ -63,6 +79,7 @@ RACINE = _amorcer_chemin_projet()
 from src.jobs.sqlutil import (  # noqa: E402 — l'amorce ci-dessus doit précéder l'import
     render_template,
     split_statements,
+    validate_code,
     validate_identifier,
     validate_iso_date,
     validate_number,
@@ -70,8 +87,11 @@ from src.jobs.sqlutil import (  # noqa: E402 — l'amorce ci-dessus doit précé
 
 LOGGER = logging.getLogger("backflush.build_gold")
 
-#: Répertoire des scripts SQL, résolu depuis la racine détectée.
+#: Répertoire des scripts SQL du module backflush, résolu depuis la racine détectée.
 SQL_DIR = RACINE / "src" / "sql" / "gold"
+
+#: Répertoire des scripts SQL du module MAF / Hambach.
+SQL_DIR_HAMBACH = RACINE / "src" / "sql" / "hambach"
 
 #: Colonnes que `01_src_views.sql` lit dans chaque table source.
 #:
@@ -114,8 +134,54 @@ COLONNES_SOURCE: dict[str, tuple[str, ...]] = {
 }
 
 
+#: Colonnes que `src/sql/hambach/` lit dans ses sources.
+#:
+#: Même contrat que :data:`COLONNES_SOURCE`, pour le module MAF / Hambach. Trois
+#: origines : le relevé du logisticien (``hambach``), la photo de stock ERP
+#: (``silver``) et le référentiel article du modèle gold lui-même (``gold``),
+#: que ce module lit au lieu de le reconstruire.
+COLONNES_SOURCE_HAMBACH: dict[str, tuple[str, ...]] = {
+    "hambach.stock_hambach": ("date", "article", "quantité"),
+    "silver.stock_snapshot": ("snapshot_date", "item_id", "stock_physique", "emplacement"),
+    "gold.dim_article": (
+        "item_id", "item_name", "categorie", "programme", "std_cost_price", "std_unit",
+    ),
+}
+
+
+class Module(NamedTuple):
+    """Un modèle gold autonome : ses scripts, son contrat de source, ses sorties.
+
+    ``NamedTuple`` et non ``@dataclass`` : ce fichier est évalué par ``exec``
+    dans des globales de notebook, sans être enregistré dans ``sys.modules``.
+    Avec les annotations différées, ``@dataclass`` y cherche le module de la
+    classe et échoue à l'import — avant la première ligne du traitement.
+    """
+
+    cle: str
+    libelle: str
+    #: Répertoire des scripts SQL, exécutés dans l'ordre lexicographique.
+    repertoire_sql: Path
+    #: Contrat de schéma vérifié avant toute exécution.
+    colonnes_source: Mapping[str, tuple[str, ...]]
+    #: Tables produites, dans l'ordre de lecture attendu par l'aval.
+    tables_publiees: tuple[str, ...]
+    #: Table de contrôles lue en fin d'exécution (même contrat pour tous).
+    table_dq: str
+    #: Où corriger quand le schéma source a changé — repris dans le message d'erreur.
+    ou_corriger: str
+    #: Complément du message d'échec sur contrôle bloquant.
+    aide_dq: str = ""
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--module",
+        choices=tuple(MODULES),
+        default="backflush",
+        help="Modèle à construire. Défaut : backflush.",
+    )
     parser.add_argument("--catalog", default="emotors_data_champions")
     parser.add_argument("--schema", default="backflush")
     parser.add_argument("--bronze-catalog", default="emotors_data_platform")
@@ -153,6 +219,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--hambach-catalog",
+        default="emotors_data_champions",
+        help="Catalogue du relevé de stock du logisticien (module hambach).",
+    )
+    parser.add_argument("--hambach-schema", default="bronze_erp_ye")
+    parser.add_argument(
+        "--hambach-emplacement",
+        default="B06HAMBACH",
+        help="Emplacement ERP du stock délesté, comparé au relevé du logisticien.",
+    )
+    parser.add_argument(
+        "--hambach-date-from",
+        default="2026-09-16",
+        help="Premier jour de stock analysé par le module hambach (AAAA-MM-JJ).",
+    )
+    parser.add_argument(
         "--fail-on-dq-error",
         action="store_true",
         default=True,
@@ -184,6 +266,16 @@ def build_sql_params(args: argparse.Namespace) -> dict[str, str]:
         "date_from": validate_iso_date(args.date_from, label="date_from"),
         "seuil_conformite": validate_number(args.seuil_conformite, label="seuil_conformite"),
         "seuil_dq_pct": validate_number(args.seuil_dq_pct, label="seuil_dq_pct"),
+        "hambach_catalog": validate_identifier(args.hambach_catalog, label="hambach_catalog"),
+        "hambach_schema": validate_identifier(args.hambach_schema, label="hambach_schema"),
+        # Interpolé comme LITTÉRAL (entre quotes) : validé comme code, pas
+        # comme identifiant — un emplacement peut commencer par un chiffre.
+        "hambach_emplacement": validate_code(
+            args.hambach_emplacement, label="hambach_emplacement"
+        ),
+        "hambach_date_from": validate_iso_date(
+            args.hambach_date_from, label="hambach_date_from"
+        ),
         # Non validable syntaxiquement : documenté comme paramètre d'exploitation,
         # jamais alimenté par une saisie utilisateur.
         "company_predicate": args.company_predicate,
@@ -198,21 +290,48 @@ def list_sql_files(directory: Path = SQL_DIR) -> list[Path]:
     return files
 
 
-def verifier_colonnes_source(spark, params: dict[str, str]) -> None:
+def _prefixes_sources(params: Mapping[str, str]) -> dict[str, str]:
+    """Schéma qualifié de chaque origine citée dans un contrat de source.
+
+    Une origine dont les paramètres ne sont pas fournis est simplement absente :
+    le contrôle n'exige que celles que le contrat du module utilise.
+    """
+    origines = {
+        "bronze": ("bronze_catalog", "bronze_schema"),
+        "silver": ("silver_catalog", "silver_schema"),
+        "hambach": ("hambach_catalog", "hambach_schema"),
+        "gold": ("catalog", "schema"),
+    }
+    return {
+        origine: f"{params[catalogue]}.{params[schema]}"
+        for origine, (catalogue, schema) in origines.items()
+        if catalogue in params and schema in params
+    }
+
+
+def verifier_colonnes_source(
+    spark,
+    params: Mapping[str, str],
+    colonnes_source: Mapping[str, tuple[str, ...]] | None = None,
+    *,
+    ou_corriger: str | None = None,
+) -> None:
     """Vérifie que chaque table source expose les colonnes attendues.
 
     Échoue AVANT toute exécution, en listant d'un seul coup toutes les
     divergences et les colonnes réellement disponibles. Sans ce contrôle, un
     nom de colonne différent ne se découvre qu'à l'exécution, une erreur à la
     fois, chacune coûtant un cycle complet de déploiement et de relance.
+
+    :param colonnes_source: contrat à vérifier ; par défaut celui du backflush.
+    :param ou_corriger: fichiers à modifier, rappelés dans le message d'erreur.
     """
-    prefixes = {
-        "bronze": f"{params['bronze_catalog']}.{params['bronze_schema']}",
-        "silver": f"{params['silver_catalog']}.{params['silver_schema']}",
-    }
+    colonnes_source = COLONNES_SOURCE if colonnes_source is None else colonnes_source
+    ou_corriger = ou_corriger or MODULES["backflush"].ou_corriger
+    prefixes = _prefixes_sources(params)
 
     anomalies: list[str] = []
-    for reference, attendues in COLONNES_SOURCE.items():
+    for reference, attendues in colonnes_source.items():
         origine, table = reference.split(".", 1)
         fqn = f"{prefixes[origine]}.{table}"
         try:
@@ -233,35 +352,37 @@ def verifier_colonnes_source(spark, params: dict[str, str]) -> None:
         raise RuntimeError(
             "Le schéma des sources ne correspond pas à ce que le modèle attend :\n"
             + "\n".join(anomalies)
-            + "\n\nCorrigez les vues d'abstraction dans src/sql/gold/01_src_views.sql "
-              "et la liste COLONNES_SOURCE de src/jobs/build_gold.py — ce sont les "
-              "deux seuls endroits qui connaissent le nommage de l'amont."
+            + f"\n\nCorrigez {ou_corriger} — ce sont les deux seuls endroits qui "
+              "connaissent le nommage de l'amont."
         )
 
-    LOGGER.info("Contrôle du schéma source : %d table(s) conformes.", len(COLONNES_SOURCE))
+    LOGGER.info("Contrôle du schéma source : %d table(s) conformes.", len(colonnes_source))
 
 
 def run(spark, args: argparse.Namespace) -> dict[str, int]:
     """Exécute la construction complète et retourne le nombre de lignes par table."""
+    module = MODULES[getattr(args, "module", "backflush")]
     params = build_sql_params(args)
     LOGGER.info(
-        "Construction de %s.%s depuis %s (seuil de conformité : %s)",
-        params["catalog"], params["schema"], params["date_from"], params["seuil_conformite"],
+        "Module « %s » : construction dans %s.%s", module.libelle,
+        params["catalog"], params["schema"],
     )
 
-    verifier_colonnes_source(spark, params)
+    verifier_colonnes_source(
+        spark, params, module.colonnes_source, ou_corriger=module.ou_corriger
+    )
 
-    for sql_file in list_sql_files():
+    for sql_file in list_sql_files(module.repertoire_sql):
         statements = split_statements(render_template(sql_file.read_text(encoding="utf-8"), params))
         LOGGER.info("→ %s (%d instruction(s))", sql_file.name, len(statements))
         for statement in statements:
             spark.sql(statement)
 
-    counts = _collect_row_counts(spark, params)
+    counts = _collect_row_counts(spark, params, module.tables_publiees)
     for table, count in counts.items():
         LOGGER.info("   %-32s %10d ligne(s)", table, count)
 
-    _check_data_quality(spark, params, fail_on_error=args.fail_on_dq_error)
+    _check_data_quality(spark, params, module, fail_on_error=args.fail_on_dq_error)
     return counts
 
 
@@ -282,16 +403,73 @@ PUBLISHED_TABLES = (
 )
 
 
-def _collect_row_counts(spark, params: dict[str, str]) -> dict[str, int]:
+#: Tables du module MAF / Hambach.
+PUBLISHED_TABLES_HAMBACH = (
+    "dim_magasin_hambach",
+    "fact_stock_hambach",
+    "dq_stock_hambach_jour",
+    "dq_controles_hambach",
+)
+
+#: Modules constructibles, par clé (valeur de ``--module``).
+#:
+#: Ajouter un module = un répertoire SQL, un contrat de source, une entrée ici,
+#: une tâche dans ``resources/backflush_pipeline.job.yml`` et ses tables dans
+#: ``lakebase_schema.TABLES_PAR_MODULE``.
+MODULES: dict[str, Module] = {
+    "backflush": Module(
+        cle="backflush",
+        libelle="écarts de consommation backflush",
+        repertoire_sql=SQL_DIR,
+        colonnes_source=COLONNES_SOURCE,
+        tables_publiees=PUBLISHED_TABLES,
+        table_dq="dq_controles",
+        ou_corriger=(
+            "les vues d'abstraction dans src/sql/gold/01_src_views.sql et la liste "
+            "COLONNES_SOURCE de src/jobs/build_gold.py"
+        ),
+        aide_dq=(
+            "Références concernées : tables dq_articles_hors_referentiel et "
+            "dq_parents_sans_nomenclature du même schéma.\n\n"
+            "Si la couverture est structurellement incomplète et assumée, "
+            "relever --seuil-dq-pct. En dernier recours, --no-fail-on-dq-error "
+            "publie malgré tout, en sachant que les chiffres sont partiels."
+        ),
+    ),
+    "hambach": Module(
+        cle="hambach",
+        libelle="MAF / Hambach — stock ERP et relevé du logisticien",
+        repertoire_sql=SQL_DIR_HAMBACH,
+        colonnes_source=COLONNES_SOURCE_HAMBACH,
+        tables_publiees=PUBLISHED_TABLES_HAMBACH,
+        table_dq="dq_controles_hambach",
+        ou_corriger=(
+            "les vues d'abstraction dans src/sql/hambach/01_src_views.sql et la liste "
+            "COLONNES_SOURCE_HAMBACH de src/jobs/build_gold.py"
+        ),
+        aide_dq=(
+            "Couverture jour par jour : table dq_stock_hambach_jour du même schéma.\n\n"
+            "Lakebase conserve la dernière version publiée : l'application reste "
+            "consultable, sur des données de la veille."
+        ),
+    ),
+}
+
+
+def _collect_row_counts(
+    spark, params: Mapping[str, str], tables: tuple[str, ...] = PUBLISHED_TABLES
+) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for table in PUBLISHED_TABLES:
+    for table in tables:
         fqn = f"{params['catalog']}.{params['schema']}.{table}"
         counts[table] = spark.sql(f"SELECT COUNT(*) AS n FROM {fqn}").collect()[0]["n"]
     return counts
 
 
-def _check_data_quality(spark, params: dict[str, str], *, fail_on_error: bool) -> None:
-    fqn = f"{params['catalog']}.{params['schema']}.dq_controles"
+def _check_data_quality(
+    spark, params: Mapping[str, str], module: Module, *, fail_on_error: bool
+) -> None:
+    fqn = f"{params['catalog']}.{params['schema']}.{module.table_dq}"
     rows = spark.sql(
         f"SELECT controle, severite, valeur, seuil, message FROM {fqn} "
         f"WHERE en_anomalie ORDER BY severite, controle"
@@ -316,12 +494,7 @@ def _check_data_quality(spark, params: dict[str, str], *, fail_on_error: bool) -
             "Contrôles qualité bloquants en anomalie :\n"
             + detail
             + f"\n\nTous les contrôles : SELECT * FROM {fqn} ORDER BY severite;"
-            + f"\nRéférences concernées : {fqn.rsplit('.', 1)[0]}."
-            + "dq_articles_hors_referentiel"
-            + f" et {fqn.rsplit('.', 1)[0]}.dq_parents_sans_nomenclature"
-            + "\n\nSi la couverture est structurellement incomplète et assumée, "
-              "relever --seuil-dq-pct. En dernier recours, --no-fail-on-dq-error "
-              "publie malgré tout, en sachant que les chiffres sont partiels."
+            + (f"\n{module.aide_dq}" if module.aide_dq else "")
         )
 
 
@@ -339,7 +512,7 @@ def main(argv: list[str] | None = None) -> None:
 
     spark = SparkSession.builder.getOrCreate()
     run(spark, args)
-    LOGGER.info("Modèle gold construit avec succès.")
+    LOGGER.info("Modèle gold « %s » construit avec succès.", args.module)
 
 
 if __name__ == "__main__":  # pragma: no cover

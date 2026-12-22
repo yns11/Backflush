@@ -52,6 +52,17 @@ class DonneesIndisponiblesError(BackflushError):
     message = "Les données sont momentanément indisponibles. Réessayez dans quelques instants."
 
 
+class DonneesNonPublieesError(DonneesIndisponiblesError):
+    """Les tables attendues n'existent pas encore : le job n'a jamais tourné.
+
+    Cas distinct d'une panne : attendre ne sert à rien, il faut exécuter le job.
+    L'interface s'appuie sur le type de l'erreur pour afficher la marche à
+    suivre plutôt qu'un bouton « Réessayer ».
+    """
+
+    message = "Les données ne sont pas encore publiées : exécutez le job d'ingestion."
+
+
 class RequeteInvalideError(BackflushError):
     """Paramètres de requête refusés (filtre, tri, colonne inconnue)."""
 

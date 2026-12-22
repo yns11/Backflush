@@ -1,12 +1,12 @@
 /**
- * Module actif de l'application : l'accueil, l'analytique backflush ou la
- * gestion douane.
+ * Module actif de l'application : l'accueil, l'analytique backflush, la
+ * gestion douane ou le stock de Hambach.
  *
  * Même parti pris que `navigation.tsx` : pas de routeur, le chemin de l'URL
- * fait foi. `/` est l'accueil, `/douane…` le module douane, et tout autre
- * chemin appartient au backflush — ses écrans gardent ainsi les adresses
- * qu'ils avaient avant l'arrivée du second module, et les liens partagés
- * restent valides.
+ * fait foi. `/` est l'accueil, `/douane…` et `/hambach…` leurs modules, et
+ * tout autre chemin appartient au backflush — ses écrans gardent ainsi les
+ * adresses qu'ils avaient avant l'arrivée des autres modules, et les liens
+ * partagés restent valides.
  */
 
 import {
@@ -20,18 +20,20 @@ import {
   type ReactNode,
 } from 'react'
 
-export type Module = 'accueil' | 'backflush' | 'douane'
+export type Module = 'accueil' | 'backflush' | 'douane' | 'hambach'
 
 const CHEMINS: Record<Module, string> = {
   accueil: '/',
   backflush: '/synthese',
   douane: '/douane',
+  hambach: '/hambach',
 }
 
 export function moduleDepuisChemin(chemin: string): Module {
   const segment = chemin.replace(/^\/+|\/+$/g, '').split('/')[0] ?? ''
   if (segment === '') return 'accueil'
-  return segment === 'douane' ? 'douane' : 'backflush'
+  if (segment === 'douane' || segment === 'hambach') return segment
+  return 'backflush'
 }
 
 interface ContexteModule {

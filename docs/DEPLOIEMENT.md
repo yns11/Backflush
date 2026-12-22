@@ -267,12 +267,19 @@ commande et ne sait pas modifier les ressources d'une application.
 databricks bundle run backflush_pipeline -t dev --profile <PROFIL>
 ```
 
-Deux tâches enchaînées :
+Quatre tâches enchaînées :
 
 1. `construire_modele_gold` — reconstruit `emotors_data_champions.backflush` et
    **échoue si un contrôle qualité de sévérité ERREUR est en anomalie**. C'est
    volontaire : mieux vaut un job rouge qu'un tableau de bord faux.
 2. `publier_lakebase` — ne démarre que si la première a réussi.
+3. `construire_stock_hambach` — module MAF / Hambach. Démarre quand les deux
+   premières sont **terminées**, qu'elles aient réussi ou non : une panne du
+   backflush ne prive pas Hambach de son rapprochement du jour.
+4. `publier_stock_hambach` — ne démarre que si la troisième a réussi.
+
+L'identité qui exécute le job doit pouvoir lire `bronze_erp_ye.stock_hambach`
+et `silver_erp_ye.stock_snapshot` : voir [`HAMBACH.md`](HAMBACH.md) § 4.
 
 Vérification :
 

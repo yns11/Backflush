@@ -41,6 +41,8 @@ from app.server.douane.depot import DepotParametresDouane
 from app.server.douane.modele_ia import ModeleIA
 from app.server.douane.reglages import get_reglages
 from app.server.douane.service import ServiceDouane
+from app.server.hambach import routes as routes_hambach
+from app.server.hambach.depot import DepotStock
 from app.server.services.assistant import AssistantService
 
 logging.basicConfig(
@@ -66,6 +68,8 @@ async def cycle_de_vie(application: FastAPI):
     application.state.douane = ServiceDouane(
         DepotParametresDouane(pool), ModeleIA(settings, reglages_douane), reglages_douane
     )
+
+    application.state.hambach = DepotStock(pool)
 
     LOGGER.info("Démarrage : %s", settings.resume())
     try:
@@ -157,6 +161,7 @@ for routeur in (
     routes_assistant.routeur,
     routes_parametrage.routeur,
     routes_douane.routeur,
+    routes_hambach.routeur,
 ):
     app.include_router(routeur)
 

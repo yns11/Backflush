@@ -19,7 +19,7 @@ Le DDL réellement appliqué peut être imprimé à tout moment ::
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 #: Nom du schéma Postgres cible.
 SCHEMA = "backflush"
@@ -412,6 +412,114 @@ TABLES_BY_NAME = {table.name: table for table in TABLES}
 
 
 # ---------------------------------------------------------------------------
+# Module « MAF / Hambach » — rapprochement stock ERP / relevé du logisticien
+# ---------------------------------------------------------------------------
+# Convention de nommage : toute table de ce module porte « hambach » dans son
+# nom. L'application s'en sert pour séparer, dans le journal d'ingestion, ce qui
+# relève de chaque module (voir ``Repository.fraicheur`` et
+# ``app/server/hambach/depot.py``) ; un test la fait respecter.
+DIM_MAGASIN_HAMBACH = Table(
+    name="dim_magasin_hambach",
+    source="dim_magasin_hambach",
+    comment="Magasins suivis à Hambach : libellé, logisticien, emplacement ERP comparé.",
+    columns=(
+        Column("magasin", "text", primary_key=True, comment="Code du magasin"),
+        Column("magasin_libelle", "text"),
+        Column("logisticien", "text", comment="Nom affiché de la source du relevé"),
+        Column("emplacement_erp", "text", comment="Emplacement ERP comparé au relevé"),
+        Column("ordre", "integer"),
+        Column("date_debut", "date", comment="Premier jour de stock analysé"),
+        Column("loaded_at", TS),
+    ),
+)
+
+FACT_STOCK_HAMBACH = Table(
+    name="fact_stock_hambach",
+    source="fact_stock_hambach",
+    comment=(
+        "Rapprochement quotidien du stock ERP (photo J-1) et du relevé du "
+        "logisticien (J) : 1 ligne par jour de stock, magasin et article."
+    ),
+    columns=(
+        Column("stock_date", "date", primary_key=True, comment="Jour de stock J"),
+        Column("magasin", "text", primary_key=True),
+        Column("item_id", "text", primary_key=True),
+        Column("item_name", "text"),
+        Column("categorie", "text"),
+        Column("programme", "text"),
+        Column("unite", "text"),
+        Column("cout_standard", MONEY),
+        Column("dans_referentiel", "boolean", comment="FALSE : absent de la base article"),
+        Column("qte_erp", QTY, comment="Photo ERP de J-1 ; NULL si l'article n'y figure pas"),
+        Column("qte_logistique", QTY, comment="Relevé de J ; NULL si l'article n'y figure pas"),
+        Column("ecart", QTY, comment="Logisticien − ERP, côté absent compté 0"),
+        Column("statut", "text", comment="CONCORDANT | ECART | ERP_SEUL | LOGISTIQUE_SEUL"),
+        Column("qte_commune", QTY),
+        Column("qte_max", QTY),
+        Column("ecart_valorise", "numeric(38,6)", comment="Écart × coût standard"),
+        Column("statut_veille", "text", comment="Statut au jour de stock précédent"),
+        Column("jours_en_ecart", "integer", comment="Jours de stock consécutifs en écart"),
+        Column("loaded_at", TS),
+    ),
+    indexes=(
+        # Historique d'un article et synthèse par article sur une période.
+        Index("article", "(magasin, item_id, stock_date)"),
+        # Lignes d'un jour : la clé primaire commence par la date, mais les
+        # filtres de l'écran portent d'abord sur le magasin.
+        Index("jour", "(magasin, stock_date, statut)"),
+    ),
+)
+
+DQ_STOCK_HAMBACH_JOUR = Table(
+    name="dq_stock_hambach_jour",
+    source="dq_stock_hambach_jour",
+    comment="Couverture quotidienne des sources : relevé logisticien et photo ERP J-1.",
+    columns=(
+        Column("stock_date", "date", primary_key=True),
+        Column("magasin", "text", primary_key=True),
+        Column("jour_ouvre", "boolean"),
+        Column("releve_logistique", "boolean"),
+        Column("photo_erp", "boolean"),
+        Column("nb_articles_logistique", "bigint"),
+        Column("nb_articles_erp", "bigint"),
+        Column("nb_hors_referentiel", "bigint"),
+        Column("nb_doublons_erp", "bigint"),
+        Column("nb_doublons_erp_divergents", "bigint"),
+        Column("loaded_at", TS),
+    ),
+)
+
+# Même contrat de colonnes que ``dq_controles`` : le job lit les deux tables
+# avec le même code, et l'application les affiche avec le même composant.
+DQ_CONTROLES_HAMBACH = replace(
+    DQ_CONTROLES,
+    name="dq_controles_hambach",
+    source="dq_controles_hambach",
+    comment="Résultat des contrôles qualité du module MAF / Hambach.",
+)
+
+TABLES_HAMBACH: tuple[Table, ...] = (
+    DIM_MAGASIN_HAMBACH,
+    FACT_STOCK_HAMBACH,
+    DQ_STOCK_HAMBACH_JOUR,
+    DQ_CONTROLES_HAMBACH,
+)
+
+#: Tables publiées, par module — la valeur de ``--module`` des deux jobs.
+#: :data:`TABLES` reste la liste du seul backflush : c'est elle que le reste du
+#: code a toujours désignée par ce nom.
+TABLES_PAR_MODULE: dict[str, tuple[Table, ...]] = {
+    "backflush": TABLES,
+    "hambach": TABLES_HAMBACH,
+}
+
+#: Toutes les tables publiées, tous modules confondus.
+TOUTES_TABLES: tuple[Table, ...] = tuple(
+    table for tables in TABLES_PAR_MODULE.values() for table in tables
+)
+
+
+# ---------------------------------------------------------------------------
 # Table de supervision de l'ingestion (alimentée par le job, pas répliquée)
 # ---------------------------------------------------------------------------
 META_INGESTION = Table(
@@ -562,7 +670,7 @@ def full_ddl(schema: str = SCHEMA) -> str:
         "CREATE EXTENSION IF NOT EXISTS pg_trgm;",
         "",
     ]
-    for table in (*TABLES, META_INGESTION):
+    for table in (*TOUTES_TABLES, META_INGESTION):
         parts.append(create_table_sql(table, schema=schema))
         parts.append(comment_sql(table, schema=schema))
         parts.extend(create_indexes_sql(table, schema=schema))

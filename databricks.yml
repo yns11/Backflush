@@ -61,6 +61,22 @@ variables:
       jamais alimenté par une saisie utilisateur.
     default: "1 = 1"
 
+  # --- Module MAF / Hambach ---------------------------------------------------
+  hambach_catalog:
+    description: Catalogue de la table `stock_hambach` (relevé du logisticien).
+    default: emotors_data_champions
+  hambach_schema:
+    description: Schéma de la table `stock_hambach`.
+    default: bronze_erp_ye
+  hambach_emplacement:
+    description: >-
+      Emplacement ERP du stock délesté à Hambach, comparé au relevé du
+      logisticien dans la photo `stock_snapshot`.
+    default: B06HAMBACH
+  hambach_date_from:
+    description: Premier jour de stock analysé par le module MAF / Hambach (AAAA-MM-JJ).
+    default: "2026-09-16"
+
   lakebase_host:
     description: Hôte de l'instance Lakebase (endpoint.status.hosts.host).
     default: ""
@@ -126,6 +142,11 @@ targets:
       #   databricks apps get backflush-analytics-<cible> -o json \
       #     | jq -r '.service_principal_client_id'
       app_service_principal: "65abe779-9d6a-4f89-95aa-ad394d85389e"
+      # La planification est ACTIVE sur dev : cette cible alimente l'application
+      # que les key-users consultent réellement, et un job suspendu y laisse des
+      # données de la veille — ou de la semaine dernière — sans que rien ne le
+      # dise. Repasser à PAUSED si dev redevient une simple copie de travail.
+      schedule_pause_status: UNPAUSED
 
   preprod:
     mode: production

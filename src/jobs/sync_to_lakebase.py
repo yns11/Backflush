@@ -1,4 +1,8 @@
-"""Job ❷ — Publication du modèle gold Unity Catalog dans Lakebase Postgres.
+"""Job ❷ — Publication d'un modèle gold Unity Catalog dans Lakebase Postgres.
+
+``--module`` choisit les tables publiées (``backflush`` par défaut, ou
+``hambach``) : chaque module a sa tâche dans le job, enchaînée derrière sa
+propre construction, pour qu'un modèle en échec ne bloque que sa publication.
 
 Stratégie : **chargement en table de transit puis bascule atomique**.
 
@@ -87,6 +91,7 @@ from src.jobs.lakebase_schema import (  # noqa: E402 — l'amorce doit précéde
     META_INGESTION,
     SCHEMA,
     TABLES,
+    TABLES_PAR_MODULE,
     TABLES_PARAM,
     Table,
     create_indexes_sql,
@@ -536,6 +541,12 @@ def record_ingestion(
 # ---------------------------------------------------------------------------
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--module",
+        choices=tuple(TABLES_PAR_MODULE),
+        default="backflush",
+        help="Module dont publier les tables. Défaut : backflush.",
+    )
     parser.add_argument("--catalog", default="emotors_data_champions")
     parser.add_argument("--schema", default="backflush", help="Schéma gold Unity Catalog.")
     parser.add_argument("--pg-schema", default=SCHEMA, help="Schéma Postgres cible.")
@@ -555,22 +566,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tables",
         default="",
-        help="Sous-ensemble de tables à publier (séparées par des virgules). "
-             "Vide = toutes.",
+        help="Sous-ensemble de tables du module à publier (séparées par des "
+             "virgules). Vide = toutes celles du module.",
     )
     parser.add_argument("--run-id", default=os.getenv("DATABRICKS_RUN_ID", "local"))
     return parser
 
 
-def select_tables(names: str) -> tuple[Table, ...]:
+def select_tables(names: str, tables: tuple[Table, ...] = TABLES) -> tuple[Table, ...]:
+    """Tables à publier : toutes celles du module, ou le sous-ensemble nommé."""
     if not names.strip():
-        return TABLES
+        return tables
     wanted = {name.strip() for name in names.split(",") if name.strip()}
-    known = {table.name for table in TABLES}
+    known = {table.name for table in tables}
     unknown = wanted - known
     if unknown:
-        raise RuntimeError(f"Tables inconnues : {', '.join(sorted(unknown))}")
-    return tuple(table for table in TABLES if table.name in wanted)
+        raise RuntimeError(
+            f"Tables inconnues pour ce module : {', '.join(sorted(unknown))} "
+            f"(connues : {', '.join(sorted(known))})."
+        )
+    return tuple(table for table in tables if table.name in wanted)
 
 
 def run(spark, args: argparse.Namespace) -> dict[str, int]:
@@ -592,7 +607,9 @@ def run(spark, args: argparse.Namespace) -> dict[str, int]:
             "GRANT SELECT ON ALL TABLES IN SCHEMA %s).",
             pg_schema, pg_schema,
         )
-    tables = select_tables(args.tables)
+    module = getattr(args, "module", "backflush")
+    tables = select_tables(args.tables, TABLES_PAR_MODULE[module])
+    LOGGER.info("Module « %s » : %d table(s) à publier.", module, len(tables))
 
     results: dict[str, int] = {}
     with connect(args) as conn:

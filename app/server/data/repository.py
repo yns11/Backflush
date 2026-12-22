@@ -365,8 +365,13 @@ class Repository:
     def fraicheur(self) -> dict[str, Any]:
         """État de la dernière ingestion et contrôles qualité en anomalie."""
         ingestion = self._fetch(
+            # Le journal d'ingestion est commun à tous les modules. Celles du
+            # module MAF / Hambach portent son nom (convention tenue par un
+            # test) et sont suivies sur son propre écran : un relevé de
+            # logisticien en retard n'a pas à alerter le bandeau du backflush.
             "SELECT table_name, row_count, ended_at, duration_ms, status, error_message "
-            "FROM meta_ingestion ORDER BY table_name", {},
+            "FROM meta_ingestion WHERE position('hambach' in table_name) = 0 "
+            "ORDER BY table_name", {},
         )
         controles = self._fetch(
             "SELECT controle, severite, domaine, valeur, en_anomalie, message "

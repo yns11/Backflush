@@ -15,6 +15,10 @@ from collections.abc import Iterator
 
 import pytest
 
+# Les attentes du module Hambach vivent dans un module partagé par deux suites :
+# sans cette ligne, leurs `assert` échoueraient sans détail.
+pytest.register_assert_rewrite("tests.hambach_scenario")
+
 
 @pytest.fixture
 def connexion() -> Iterator:
